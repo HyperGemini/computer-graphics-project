@@ -1,7 +1,264 @@
-// @formatter:off
 #include <glad/glad.h>
-// @formatter:on
+#include <GLFW/glfw3.h>
+
+#include <print>
+#include <string>
+
+static void framebuffer_size_callback(GLFWwindow *window, int width, int height);
+
+static void process_input(GLFWwindow *window);
+
+static std::string get_shader_info_log(GLuint shader);
+
+static std::string get_program_info_log(GLuint program);
+
+constexpr int WINDOW_WIDTH = 800;
+constexpr int WINDOW_HEIGHT = 600;
+
+const char *vertex_shader_source = R"s(
+#version 330 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aColor;
+
+out vec3 vertexColor;
+
+void main()
+{
+    gl_Position = vec4(aPos, 1.0);
+    vertexColor = aColor;
+}
+)s";
+
+const char *fragment_shader_source = R"s(
+#version 330 core
+
+
+in vec3 vertexColor;
+out vec4 FragColor;
+
+void main()
+{
+    FragColor = vec4(vertexColor, 1.0);
+}
+)s";
 
 int main() {
+    if (glfwInit() != GLFW_TRUE) {
+        std::println(stderr, "Failed to initialize GLFW!");
+        return EXIT_FAILURE;
+    }
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+    GLFWwindow *window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Pyramid", nullptr, nullptr);
+    if (window == nullptr) {
+        std::println(stderr, "Failed to create GLFW window!");
+        glfwTerminate();
+        return EXIT_FAILURE;
+    }
+
+    glfwMakeContextCurrent(window);
+    glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
+
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) {
+        std::println(stderr, "Failed to initialize GLAD!");
+
+        glfwDestroyWindow(window);
+        glfwTerminate();
+
+        return EXIT_FAILURE;
+    }
+
+    GLint success = GL_FALSE;
+
+    const GLuint vertex_shader = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(vertex_shader, 1, &vertex_shader_source, nullptr);
+    glCompileShader(vertex_shader);
+
+    glGetShaderiv(vertex_shader, GL_COMPILE_STATUS, &success);
+    if (success != GL_TRUE) {
+        std::println(stderr, "ERROR::SHADER::VERTEX::COMPILATION_FAILED");
+        std::println(stderr, "{}", get_shader_info_log(vertex_shader));
+
+        glDeleteShader(vertex_shader);
+
+        glfwDestroyWindow(window);
+        glfwTerminate();
+
+        return EXIT_FAILURE;
+    }
+
+    const GLuint fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(fragment_shader, 1, &fragment_shader_source, nullptr);
+    glCompileShader(fragment_shader);
+
+    glGetShaderiv(fragment_shader, GL_COMPILE_STATUS, &success);
+    if (success != GL_TRUE) {
+        std::println(stderr, "ERROR::SHADER::FRAGMENT::COMPILATION_FAILED");
+        std::println(stderr, "{}", get_shader_info_log(fragment_shader));
+
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+
+        glfwDestroyWindow(window);
+        glfwTerminate();
+
+        return EXIT_FAILURE;
+    }
+
+    const GLuint shader_program = glCreateProgram();
+
+    glAttachShader(shader_program, vertex_shader);
+    glAttachShader(shader_program, fragment_shader);
+
+    glLinkProgram(shader_program);
+
+    glGetProgramiv(shader_program, GL_LINK_STATUS, &success);
+
+    if (success != GL_TRUE) {
+        std::println(stderr, "ERROR::SHADER::PROGRAM::LINKING_FAILED");
+        std::println(stderr, "{}", get_program_info_log(shader_program));
+
+        glDeleteProgram(shader_program);
+
+        glDeleteShader(vertex_shader);
+        glDeleteShader(fragment_shader);
+
+        glfwDestroyWindow(window);
+        glfwTerminate();
+
+        return EXIT_FAILURE;
+    }
+
+    glDeleteShader(vertex_shader);
+    glDeleteShader(fragment_shader);
+
+    float pyramid_vertices[] = {
+            -0.5f, 0.0f, 0.5f,
+            0.5f, 0.0f, 0.5f,
+            0.0f, 1.0f, 0.0f,
+
+            0.5f, 0.0f, 0.5f,
+            0.5f, 0.0f, -0.5f,
+            0.0f, 1.0f, 0.0f,
+
+            0.5f, 0.0f, -0.5f,
+            -0.5f, 0.0f, -0.5f,
+            0.0f, 1.0f, 0.0f,
+
+            -0.5f, 0.0f, -0.5f,
+            -0.5f, 0.0f, 0.5f,
+            0.0f, 1.0f, 0.0f};
+
+    float pyramid_colors[] = {
+            1.0f, 1.0f, 0.0f,
+            1.0f, 1.0f, 0.0f,
+            1.0f, 1.0f, 0.0f,
+
+            0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f,
+
+            0.0f, 0.0f, 1.0f,
+            0.0f, 0.0f, 1.0f,
+            0.0f, 0.0f, 1.0f,
+
+            1.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f,
+            1.0f, 0.0f, 0.0f};
+
+    GLuint pyramid_vao = 0;
+    GLuint pyramid_vbo = 0;
+    GLuint pyramid_color_vbo = 0;
+
+    glGenVertexArrays(1, &pyramid_vao);
+
+    glGenBuffers(1, &pyramid_vbo);
+    glGenBuffers(1, &pyramid_color_vbo);
+
+    glBindVertexArray(pyramid_vao);
+
+    glBindBuffer(GL_ARRAY_BUFFER, pyramid_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(pyramid_vertices), pyramid_vertices, GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(0);
+
+    glBindBuffer(GL_ARRAY_BUFFER, pyramid_color_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(pyramid_colors), pyramid_colors, GL_STATIC_DRAW);
+
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(1);
+
+    while (!glfwWindowShouldClose(window)) {
+        process_input(window);
+
+        glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        glUseProgram(shader_program);
+
+        glBindVertexArray(pyramid_vao);
+        glDrawArrays(GL_TRIANGLES, 0, 12);
+
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    }
+
+    glDeleteVertexArrays(1, &pyramid_vao);
+    glDeleteBuffers(1, &pyramid_vbo);
+    glDeleteBuffers(1, &pyramid_color_vbo);
+    glDeleteProgram(shader_program);
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+
     return 0;
+}
+
+void process_input(GLFWwindow *window) {
+    if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+        glfwSetWindowShouldClose(window, true);
+}
+
+void framebuffer_size_callback(GLFWwindow *window, const int width, const int height) {
+    glViewport(0, 0, width, height);
+}
+
+std::string get_shader_info_log(const GLuint shader) {
+    GLint log_length = 0;
+
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_length);
+
+    if (log_length <= 1)
+        return {};
+
+    std::string info_log(static_cast<std::size_t>(log_length), '\0');
+
+    GLsizei characters_written = 0;
+
+    glGetShaderInfoLog(shader, static_cast<GLsizei>(info_log.size()), &characters_written, info_log.data());
+    info_log.resize(static_cast<std::size_t>(characters_written));
+
+    return info_log;
+}
+
+std::string get_program_info_log(const GLuint program) {
+    GLint log_length = 0;
+
+    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &log_length);
+
+    if (log_length <= 1)
+        return {};
+
+    std::string info_log(static_cast<std::size_t>(log_length), '\0');
+
+    GLsizei characters_written = 0;
+
+    glGetProgramInfoLog(program, static_cast<GLsizei>(info_log.size()), &characters_written, info_log.data());
+    info_log.resize(static_cast<std::size_t>(characters_written));
+
+    return info_log;
 }
