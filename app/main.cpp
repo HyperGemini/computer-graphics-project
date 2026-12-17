@@ -5,9 +5,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <array>
 #include <print>
 #include <string>
-#include <array>
 
 static void framebuffer_size_callback(GLFWwindow *window, int width, int height);
 
@@ -159,7 +159,8 @@ int main() {
 
             -0.5f, 0.0f, -0.5f,
             -0.5f, 0.0f, 0.5f,
-            0.0f, 1.0f, 0.0f};
+            0.0f, 1.0f, 0.0f
+    };
 
     float pyramid_colors[] = {
             1.0f, 1.0f, 0.0f,
@@ -176,7 +177,8 @@ int main() {
 
             1.0f, 0.0f, 0.0f,
             1.0f, 0.0f, 0.0f,
-            1.0f, 0.0f, 0.0f};
+            1.0f, 0.0f, 0.0f
+    };
 
     GLuint pyramid_vao = 0;
     GLuint pyramid_vbo = 0;
@@ -209,12 +211,20 @@ int main() {
         float m_rotation_Y;
     };
 
-    std::array pyramids {
-        Pyramid{ .m_position = glm::vec3(-3.0f, 0.0f, 0.0f), .m_scale = glm::vec3(2.3f, 1.46f, 2.3f), .m_rotation_Y = 0.0f },
-        Pyramid{ .m_position = glm::vec3(0.0f, 0.0f, -1.5f), .m_scale = glm::vec3(2.15f, 1.36f, 2.15f), .m_rotation_Y = 90.0f },
-        Pyramid{ .m_position = glm::vec3(2.5f, 0.0f, -2.5f), .m_scale = glm::vec3(1.08f, 0.65f, 1.08f), .m_rotation_Y = 45.0f }
+    constexpr std::array pyramids{
+            Pyramid{.m_position = glm::vec3(-3.0f, 0.0f, 0.0f), .m_scale = glm::vec3(2.3f, 1.46f, 2.3f), .m_rotation_Y = 0.0f},
+            Pyramid{.m_position = glm::vec3(0.0f, 0.0f, -1.5f), .m_scale = glm::vec3(2.15f, 1.36f, 2.15f), .m_rotation_Y = 90.0f},
+            Pyramid{.m_position = glm::vec3(2.5f, 0.0f, -2.5f), .m_scale = glm::vec3(1.08f, 0.65f, 1.08f), .m_rotation_Y = 45.0f}
     };
 
+    const GLint model_loc = glGetUniformLocation(shader_program, "model");
+    const GLint view_loc = glGetUniformLocation(shader_program, "view");
+    const GLint projection_loc = glGetUniformLocation(shader_program, "projection");
+
+    const glm::mat4 view = glm::lookAt(
+            glm::vec3(0.0f, 4.0f, 8.0f),
+            glm::vec3(0.0f, 0.5f, -0.1f),
+            glm::vec3(0.0f, 1.0f, 0.0f));
 
     while (!glfwWindowShouldClose(window)) {
         process_input(window);
@@ -224,29 +234,20 @@ int main() {
 
         glUseProgram(shader_program);
 
-        glm::mat4 model = glm::mat4(1.0f);
-
-        const glm::mat4 view = glm::lookAt(
-            glm::vec3(0.0f, 4.0f, 8.0f),
-            glm::vec3(0.0f, 0.5f, -0.1f),
-            glm::vec3(0.0f, 1.0f, 0.0f)
-        );
-
         glm::mat4 projection = glm::perspective(
                 glm::radians(45.0f),
                 static_cast<float>(WINDOW_WIDTH) / static_cast<float>(WINDOW_HEIGHT),
                 0.1f,
                 100.0f);
 
-        glUniformMatrix4fv(glGetUniformLocation(shader_program, "view"), 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(glGetUniformLocation(shader_program, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+        glUniformMatrix4fv(view_loc, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(projection_loc, 1, GL_FALSE, glm::value_ptr(projection));
 
         glBindVertexArray(pyramid_vao);
 
-        GLint model_loc = glGetUniformLocation(shader_program, "model");
+        for (const auto &p: pyramids) {
+            auto model = glm::mat4(1.0f);
 
-        for (const auto& p : pyramids) {
-            glm::mat4 model = glm::mat4(1.0f);
             model = glm::translate(model, p.m_position);
             model = glm::rotate(model, glm::radians(p.m_rotation_Y), glm::vec3(0.0f, 1.0f, 0.0f));
             model = glm::scale(model, p.m_scale);
