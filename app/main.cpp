@@ -20,6 +20,13 @@ static std::string get_program_info_log(GLuint program);
 constexpr int WINDOW_WIDTH = 800;
 constexpr int WINDOW_HEIGHT = 600;
 
+glm::vec3 camera_position = glm::vec3(0.0f, 4.0f, 8.0f);
+glm::vec3 camera_front = glm::normalize(glm::vec3(0.0f, 0.5f, -1.0f) - camera_position);
+glm::vec3 camera_up = glm::vec3(0.0f, 1.0f, 0.0f);
+
+float delta_time = 0.0f;
+float last_frame = 0.0f;
+
 const char *vertex_shader_source = R"s(
 #version 330 core
 layout (location = 0) in vec3 aPos;
@@ -221,13 +228,14 @@ int main() {
     const GLint view_loc = glGetUniformLocation(shader_program, "view");
     const GLint projection_loc = glGetUniformLocation(shader_program, "projection");
 
-    const glm::mat4 view = glm::lookAt(
-            glm::vec3(0.0f, 4.0f, 8.0f),
-            glm::vec3(0.0f, 0.5f, -0.1f),
-            glm::vec3(0.0f, 1.0f, 0.0f));
-
     while (!glfwWindowShouldClose(window)) {
+        float current_frame = static_cast<float>(glfwGetTime());
+        delta_time = current_frame - last_frame;
+        last_frame = current_frame;
+
         process_input(window);
+
+        glm::mat4 view = glm::lookAt(camera_position, camera_position + camera_front, camera_up);
 
         glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -274,6 +282,20 @@ int main() {
 void process_input(GLFWwindow *window) {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
+
+    const float camera_speed = 2.5f * delta_time;
+
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
+        camera_position += camera_speed * camera_front;
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+        camera_position -= camera_speed * camera_front;
+
+    glm::vec3 camera_right = glm::normalize(glm::cross(camera_front, camera_up));
+
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
+        camera_position -= camera_right * camera_speed;
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
+        camera_position += camera_right * camera_speed;
 }
 
 void framebuffer_size_callback(GLFWwindow *window, const int width, const int height) {
