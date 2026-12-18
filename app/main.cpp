@@ -5,9 +5,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "stb_image.h"
+
 #include <array>
 #include <print>
 #include <string>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 static void framebuffer_size_callback(GLFWwindow *window, int width, int height);
 
@@ -42,9 +47,9 @@ float camera_fov = 45.0f;
 const char *vertex_shader_source = R"s(
 #version 330 core
 layout (location = 0) in vec3 aPos;
-layout (location = 1) in vec3 aColor;
+layout (location = 1) in vec2 aTexCoord;
 
-out vec3 vertexColor;
+out vec2 TexCoord;
 
 uniform mat4 model;
 uniform mat4 view;
@@ -53,20 +58,21 @@ uniform mat4 projection;
 void main()
 {
     gl_Position = projection * view * model * vec4(aPos, 1.0);
-    vertexColor = aColor;
+    TexCoord = aTexCoord;
 }
 )s";
 
 const char *fragment_shader_source = R"s(
 #version 330 core
 
-
-in vec3 vertexColor;
+in vec2 TexCoord;
 out vec4 FragColor;
+
+uniform sampler2D pyramidTexture;
 
 void main()
 {
-    FragColor = vec4(vertexColor, 1.0);
+    FragColor = texture(pyramidTexture, TexCoord);
 }
 )s";
 
@@ -167,63 +173,68 @@ int main() {
     glDeleteShader(fragment_shader);
 
     float pyramid_vertices[] = {
-            -0.5f, 0.0f, 0.5f,
-            0.5f, 0.0f, 0.5f,
-            0.0f, 1.0f, 0.0f,
+        -0.5f, 0.0f,  0.5f,      0.0f, 0.0f,
+         0.5f, 0.0f,  0.5f,      1.0f, 0.0f,
+         0.0f, 1.0f,  0.0f,      0.5f, 1.0f,
 
-            0.5f, 0.0f, 0.5f,
-            0.5f, 0.0f, -0.5f,
-            0.0f, 1.0f, 0.0f,
+         0.5f, 0.0f,  0.5f,      0.0f, 0.0f,
+         0.5f, 0.0f, -0.5f,      1.0f, 0.0f,
+         0.0f, 1.0f,  0.0f,      0.5f, 1.0f,
 
-            0.5f, 0.0f, -0.5f,
-            -0.5f, 0.0f, -0.5f,
-            0.0f, 1.0f, 0.0f,
+         0.5f, 0.0f, -0.5f,      0.0f, 0.0f,
+        -0.5f, 0.0f, -0.5f,      1.0f, 0.0f,
+         0.0f, 1.0f,  0.0f,      0.5f, 1.0f,
 
-            -0.5f, 0.0f, -0.5f,
-            -0.5f, 0.0f, 0.5f,
-            0.0f, 1.0f, 0.0f
-    };
-
-    float pyramid_colors[] = {
-            1.0f, 1.0f, 0.0f,
-            1.0f, 1.0f, 0.0f,
-            1.0f, 1.0f, 0.0f,
-
-            0.0f, 1.0f, 0.0f,
-            0.0f, 1.0f, 0.0f,
-            0.0f, 1.0f, 0.0f,
-
-            0.0f, 0.0f, 1.0f,
-            0.0f, 0.0f, 1.0f,
-            0.0f, 0.0f, 1.0f,
-
-            1.0f, 0.0f, 0.0f,
-            1.0f, 0.0f, 0.0f,
-            1.0f, 0.0f, 0.0f
+        -0.5f, 0.0f, -0.5f,      0.0f, 0.0f,
+        -0.5f, 0.0f,  0.5f,      1.0f, 0.0f,
+         0.0f, 1.0f,  0.0f,      0.5f, 1.0f
     };
 
     GLuint pyramid_vao = 0;
     GLuint pyramid_vbo = 0;
-    GLuint pyramid_color_vbo = 0;
 
     glGenVertexArrays(1, &pyramid_vao);
-
     glGenBuffers(1, &pyramid_vbo);
-    glGenBuffers(1, &pyramid_color_vbo);
 
     glBindVertexArray(pyramid_vao);
-
     glBindBuffer(GL_ARRAY_BUFFER, pyramid_vbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof(pyramid_vertices), pyramid_vertices, GL_STATIC_DRAW);
 
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
     glEnableVertexAttribArray(0);
 
-    glBindBuffer(GL_ARRAY_BUFFER, pyramid_color_vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(pyramid_colors), pyramid_colors, GL_STATIC_DRAW);
-
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
     glEnableVertexAttribArray(1);
+
+    GLuint pyramid_texture = 0;
+    glGenTextures(1, &pyramid_texture);
+    glBindTexture(GL_TEXTURE_2D, pyramid_texture);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    stbi_set_flip_vertically_on_load(true);
+
+    int tex_width = 0;
+    int tex_height = 0;
+    int tex_channels = 0;
+
+    const char *texture_path = "resources/textures/pyramid_texture.jpg";
+    unsigned char *image_data = stbi_load(texture_path, &tex_width, &tex_height, &tex_channels, 0);
+
+    if (image_data == nullptr) {
+        std::println(stderr, "Failed to load texture: {}", texture_path);
+    } else {
+        const GLenum format = (tex_channels == 4) ? GL_RGBA : GL_RGB;
+
+        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(format), tex_width, tex_height, 0, format, GL_UNSIGNED_BYTE, image_data);
+        glGenerateMipmap(GL_TEXTURE_2D);
+
+        stbi_image_free(image_data);
+    }
 
     glEnable(GL_DEPTH_TEST);
 
@@ -242,6 +253,9 @@ int main() {
     const GLint view_loc = glGetUniformLocation(shader_program, "view");
     const GLint projection_loc = glGetUniformLocation(shader_program, "projection");
 
+    glUseProgram(shader_program);
+    glUniform1i(glGetUniformLocation(shader_program, "pyramidTexture"), 0);
+
     while (!glfwWindowShouldClose(window)) {
         const auto current_frame = static_cast<float>(glfwGetTime());
         delta_time = current_frame - last_frame;
@@ -255,6 +269,9 @@ int main() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         glUseProgram(shader_program);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, pyramid_texture);
 
         glm::mat4 projection = glm::perspective(
                 glm::radians(camera_fov),
@@ -284,7 +301,7 @@ int main() {
 
     glDeleteVertexArrays(1, &pyramid_vao);
     glDeleteBuffers(1, &pyramid_vbo);
-    glDeleteBuffers(1, &pyramid_color_vbo);
+    glDeleteTextures(1, &pyramid_texture);
     glDeleteProgram(shader_program);
 
     glfwDestroyWindow(window);
