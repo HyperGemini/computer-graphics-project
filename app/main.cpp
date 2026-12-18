@@ -13,6 +13,9 @@ static void framebuffer_size_callback(GLFWwindow *window, int width, int height)
 
 static void process_input(GLFWwindow *window);
 
+static void mouse_callback(GLFWwindow *window, double mouse_x, double mouse_y);
+static void scroll_callback(GLFWwindow *window, double scroll_x, double scroll_y);
+
 static std::string get_shader_info_log(GLuint shader);
 
 static std::string get_program_info_log(GLuint program);
@@ -26,6 +29,15 @@ glm::vec3 camera_up = glm::vec3(0.0f, 1.0f, 0.0f);
 
 float delta_time = 0.0f;
 float last_frame = 0.0f;
+
+float camera_yaw = -90.0f;
+float camera_pitch = -21.0f;
+
+bool is_first_mouse_move = true;
+float last_mouse_x = static_cast<float>(WINDOW_WIDTH) / 2.0f;
+float last_mouse_y = static_cast<float>(WINDOW_HEIGHT) / 2.0f;
+
+float camera_fov = 45.0f;
 
 const char *vertex_shader_source = R"s(
 #version 330 core
@@ -76,7 +88,10 @@ int main() {
     }
 
     glfwMakeContextCurrent(window);
+
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
+    glfwSetCursorPosCallback(window, mouse_callback);
+    glfwSetScrollCallback(window, scroll_callback);
 
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) {
         std::println(stderr, "Failed to initialize GLAD!");
@@ -221,15 +236,14 @@ int main() {
     constexpr std::array pyramids{
             Pyramid{.m_position = glm::vec3(-3.0f, 0.0f, 0.0f), .m_scale = glm::vec3(2.3f, 1.46f, 2.3f), .m_rotation_Y = 0.0f},
             Pyramid{.m_position = glm::vec3(0.0f, 0.0f, -1.5f), .m_scale = glm::vec3(2.15f, 1.36f, 2.15f), .m_rotation_Y = 90.0f},
-            Pyramid{.m_position = glm::vec3(2.5f, 0.0f, -2.5f), .m_scale = glm::vec3(1.08f, 0.65f, 1.08f), .m_rotation_Y = 45.0f}
-    };
+            Pyramid{.m_position = glm::vec3(2.5f, 0.0f, -2.5f), .m_scale = glm::vec3(1.08f, 0.65f, 1.08f), .m_rotation_Y = 45.0f}};
 
     const GLint model_loc = glGetUniformLocation(shader_program, "model");
     const GLint view_loc = glGetUniformLocation(shader_program, "view");
     const GLint projection_loc = glGetUniformLocation(shader_program, "projection");
 
     while (!glfwWindowShouldClose(window)) {
-        float current_frame = static_cast<float>(glfwGetTime());
+        const auto current_frame = static_cast<float>(glfwGetTime());
         delta_time = current_frame - last_frame;
         last_frame = current_frame;
 
@@ -243,7 +257,7 @@ int main() {
         glUseProgram(shader_program);
 
         glm::mat4 projection = glm::perspective(
-                glm::radians(45.0f),
+                glm::radians(camera_fov),
                 static_cast<float>(WINDOW_WIDTH) / static_cast<float>(WINDOW_HEIGHT),
                 0.1f,
                 100.0f);
@@ -290,12 +304,54 @@ void process_input(GLFWwindow *window) {
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
         camera_position -= camera_speed * camera_front;
 
-    glm::vec3 camera_right = glm::normalize(glm::cross(camera_front, camera_up));
+    const glm::vec3 camera_right = glm::normalize(glm::cross(camera_front, camera_up));
 
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
         camera_position -= camera_right * camera_speed;
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
         camera_position += camera_right * camera_speed;
+}
+
+void mouse_callback(GLFWwindow *window, const double mouse_x, const double mouse_y) {
+    const auto current_mouse_x = static_cast<float>(mouse_x);
+    const auto current_mouse_y = static_cast<float>(mouse_y);
+
+    if (is_first_mouse_move) {
+        last_mouse_x = current_mouse_x;
+        last_mouse_y = current_mouse_y;
+        is_first_mouse_move = false;
+    }
+
+    const float mouse_delta_x = current_mouse_x - last_mouse_x;
+    const float mouse_delta_y = last_mouse_y - current_mouse_y;
+
+    last_mouse_x = current_mouse_x;
+    last_mouse_y = current_mouse_y;
+
+    constexpr float mouse_sensitivity = 0.1f;
+    camera_yaw += mouse_delta_x * mouse_sensitivity;
+    camera_pitch += mouse_delta_y * mouse_sensitivity;
+
+    camera_pitch = std::clamp(camera_pitch, -89.0f, 89.0f);
+
+    const float yaw_rad = glm::radians(camera_yaw);
+    const float pitch_rad = glm::radians(camera_pitch);
+
+    const glm::vec3 new_front(
+            std::cos(yaw_rad) * std::cos(pitch_rad),
+            std::sin(pitch_rad),
+            std::sin(yaw_rad) * std::cos(pitch_rad));
+
+    camera_front = glm::normalize(new_front);
+}
+
+void scroll_callback(GLFWwindow *window, double scroll_x, double scroll_y) {
+    constexpr float min_fov = 1.0f;
+    constexpr float max_fov = 45.0f;
+    constexpr float zoom_sensitivity = 1.0f;
+
+    camera_fov -= static_cast<float>(scroll_y) * zoom_sensitivity;
+    camera_fov = std::clamp(camera_fov, min_fov, max_fov);
 }
 
 void framebuffer_size_callback(GLFWwindow *window, const int width, const int height) {
