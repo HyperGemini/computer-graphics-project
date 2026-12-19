@@ -1,3 +1,5 @@
+#include "Shader.hpp"
+
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
@@ -17,15 +19,10 @@
 static void framebuffer_size_callback(GLFWwindow *window, int width, int height);
 
 static void process_input(GLFWwindow *window);
-
 static void mouse_callback(GLFWwindow *window, double mouse_x, double mouse_y);
 static void scroll_callback(GLFWwindow *window, double scroll_x, double scroll_y);
 
 static GLuint load_cubemap(const std::array<std::string, 6> &faces);
-
-static std::string get_shader_info_log(GLuint shader);
-
-static std::string get_program_info_log(GLuint program);
 
 constexpr int WINDOW_WIDTH = 1600;
 constexpr int WINDOW_HEIGHT = 1200;
@@ -45,68 +42,6 @@ float last_mouse_x = static_cast<float>(WINDOW_WIDTH) / 2.0f;
 float last_mouse_y = static_cast<float>(WINDOW_HEIGHT) / 2.0f;
 
 float camera_fov = 45.0f;
-
-const char *vertex_shader_source = R"s(
-#version 330 core
-layout (location = 0) in vec3 aPos;
-layout (location = 1) in vec2 aTexCoord;
-
-out vec2 TexCoord;
-
-uniform mat4 model;
-uniform mat4 view;
-uniform mat4 projection;
-
-void main()
-{
-    gl_Position = projection * view * model * vec4(aPos, 1.0);
-    TexCoord = aTexCoord;
-}
-)s";
-
-const char *fragment_shader_source = R"s(
-#version 330 core
-
-in vec2 TexCoord;
-out vec4 FragColor;
-
-uniform sampler2D pyramidTexture;
-
-void main()
-{
-    FragColor = texture(pyramidTexture, TexCoord);
-}
-)s";
-
-const char *skybox_vertex_shader_source = R"s(
-#version 330 core
-layout (location = 0) in vec3 aPos;
-
-out vec3 TexCoords;
-
-uniform mat4 projection;
-uniform mat4 view;
-
-void main()
-{
-    TexCoords = aPos;
-    vec4 position = projection * view * vec4(aPos, 1.0);
-    gl_Position = position.xyww;
-}
-)s";
-
-const char *skybox_fragment_shader_source = R"s(
-#version 330 core
-in vec3 TexCoords;
-out vec4 FragColor;
-
-uniform samplerCube skybox;
-
-void main()
-{
-    FragColor = texture(skybox, TexCoords);
-}
-)s";
 
 int main() {
     if (glfwInit() != GLFW_TRUE) {
@@ -145,18 +80,9 @@ int main() {
     glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
     glViewport(0, 0, framebuffer_width, framebuffer_height);
 
-    GLint success = GL_FALSE;
-
-    const GLuint vertex_shader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(vertex_shader, 1, &vertex_shader_source, nullptr);
-    glCompileShader(vertex_shader);
-
-    glGetShaderiv(vertex_shader, GL_COMPILE_STATUS, &success);
-    if (success != GL_TRUE) {
-        std::println(stderr, "ERROR::SHADER::VERTEX::COMPILATION_FAILED");
-        std::println(stderr, "{}", get_shader_info_log(vertex_shader));
-
-        glDeleteShader(vertex_shader);
+    auto pyramid_result = Shader::from_files("resources/shaders/pyramid.vs", "resources/shaders/pyramid.fs");
+    if (!pyramid_result) {
+        std::println(stderr, "{}", pyramid_result.error());
 
         glfwDestroyWindow(window);
         glfwTerminate();
@@ -164,17 +90,11 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    const GLuint fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(fragment_shader, 1, &fragment_shader_source, nullptr);
-    glCompileShader(fragment_shader);
+    Shader pyramid_shader = std::move(*pyramid_result);
 
-    glGetShaderiv(fragment_shader, GL_COMPILE_STATUS, &success);
-    if (success != GL_TRUE) {
-        std::println(stderr, "ERROR::SHADER::FRAGMENT::COMPILATION_FAILED");
-        std::println(stderr, "{}", get_shader_info_log(fragment_shader));
-
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
+    auto skybox_result = Shader::from_files("resources/shaders/skybox.vs", "resources/shaders/skybox.fs");
+    if (!skybox_result) {
+        std::println(stderr, "{}", skybox_result.error());
 
         glfwDestroyWindow(window);
         glfwTerminate();
@@ -182,95 +102,7 @@ int main() {
         return EXIT_FAILURE;
     }
 
-    const GLuint shader_program = glCreateProgram();
-
-    glAttachShader(shader_program, vertex_shader);
-    glAttachShader(shader_program, fragment_shader);
-
-    glLinkProgram(shader_program);
-
-    glGetProgramiv(shader_program, GL_LINK_STATUS, &success);
-
-    if (success != GL_TRUE) {
-        std::println(stderr, "ERROR::SHADER::PROGRAM::LINKING_FAILED");
-        std::println(stderr, "{}", get_program_info_log(shader_program));
-
-        glDeleteProgram(shader_program);
-
-        glDeleteShader(vertex_shader);
-        glDeleteShader(fragment_shader);
-
-        glfwDestroyWindow(window);
-        glfwTerminate();
-
-        return EXIT_FAILURE;
-    }
-
-    glDeleteShader(vertex_shader);
-    glDeleteShader(fragment_shader);
-
-    const GLuint skybox_vertex_shader = glCreateShader(GL_VERTEX_SHADER);
-    glShaderSource(skybox_vertex_shader, 1, &skybox_vertex_shader_source, nullptr);
-    glCompileShader(skybox_vertex_shader);
-
-    glGetShaderiv(skybox_vertex_shader, GL_COMPILE_STATUS, &success);
-    if (success != GL_TRUE) {
-        std::println(stderr, "ERROR::SHADER::SKYBOX::VERTEX::COMPILATION_FAILED");
-        std::println(stderr, "{}", get_shader_info_log(skybox_vertex_shader));
-
-        glDeleteShader(skybox_vertex_shader);
-        glDeleteProgram(shader_program);
-
-        glfwDestroyWindow(window);
-        glfwTerminate();
-
-        return EXIT_FAILURE;
-    }
-
-    const GLuint skybox_fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(skybox_fragment_shader, 1, &skybox_fragment_shader_source, nullptr);
-    glCompileShader(skybox_fragment_shader);
-
-    glGetShaderiv(skybox_fragment_shader, GL_COMPILE_STATUS, &success);
-    if (success != GL_TRUE) {
-        std::println(stderr, "ERROR::SHADER::SKYBOX::FRAGMENT::COMPILATION_FAILED");
-        std::println(stderr, "{}", get_shader_info_log(skybox_fragment_shader));
-
-        glDeleteShader(skybox_vertex_shader);
-        glDeleteShader(skybox_fragment_shader);
-        glDeleteProgram(shader_program);
-
-        glfwDestroyWindow(window);
-        glfwTerminate();
-
-        return EXIT_FAILURE;
-    }
-
-    const GLuint skybox_shader_program = glCreateProgram();
-
-    glAttachShader(skybox_shader_program, skybox_vertex_shader);
-    glAttachShader(skybox_shader_program, skybox_fragment_shader);
-
-    glLinkProgram(skybox_shader_program);
-
-    glGetProgramiv(skybox_shader_program, GL_LINK_STATUS, &success);
-    if (success != GL_TRUE) {
-        std::println(stderr, "ERROR::SHADER::SKYBOX::PROGRAM::LINKING_FAILED");
-        std::println(stderr, "{}", get_program_info_log(skybox_shader_program));
-
-        glDeleteProgram(skybox_shader_program);
-        glDeleteShader(skybox_vertex_shader);
-        glDeleteShader(skybox_fragment_shader);
-        glDeleteProgram(shader_program);
-
-        glfwDestroyWindow(window);
-        glfwTerminate();
-
-        return EXIT_FAILURE;
-    }
-
-    glDeleteShader(skybox_vertex_shader);
-    glDeleteShader(skybox_fragment_shader);
+    Shader skybox_shader = std::move(*skybox_result);
 
     float pyramid_vertices[] = {
             -0.5f, 0.0f, 0.5f, 0.0f, 0.0f,
@@ -287,8 +119,7 @@ int main() {
 
             -0.5f, 0.0f, -0.5f, 0.0f, 0.0f,
             -0.5f, 0.0f, 0.5f, 1.0f, 0.0f,
-            0.0f, 1.0f, 0.0f, 0.5f, 1.0f
-    };
+            0.0f, 1.0f, 0.0f, 0.5f, 1.0f};
 
     GLuint pyramid_vao = 0;
     GLuint pyramid_vbo = 0;
@@ -323,8 +154,7 @@ int main() {
             1.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f, -1.0f,
 
             -1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f,
-            1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f
-    };
+            1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
 
     GLuint skybox_vao = 0;
     GLuint skybox_vbo = 0;
@@ -394,18 +224,11 @@ int main() {
             Pyramid{.m_position = glm::vec3(0.0f, 0.0f, -1.5f), .m_scale = glm::vec3(2.15f, 1.36f, 2.15f), .m_rotation_Y = 90.0f},
             Pyramid{.m_position = glm::vec3(2.5f, 0.0f, -2.5f), .m_scale = glm::vec3(1.08f, 0.65f, 1.08f), .m_rotation_Y = 45.0f}};
 
-    const GLint model_loc = glGetUniformLocation(shader_program, "model");
-    const GLint view_loc = glGetUniformLocation(shader_program, "view");
-    const GLint projection_loc = glGetUniformLocation(shader_program, "projection");
+    pyramid_shader.use();
+    pyramid_shader.set_int("pyramidTexture", 0);
 
-    glUseProgram(shader_program);
-    glUniform1i(glGetUniformLocation(shader_program, "pyramidTexture"), 0);
-
-    const GLint skybox_view_loc = glGetUniformLocation(skybox_shader_program, "view");
-    const GLint skybox_projection_loc = glGetUniformLocation(skybox_shader_program, "projection");
-
-    glUseProgram(skybox_shader_program);
-    glUniform1i(glGetUniformLocation(skybox_shader_program, "skybox"), 0);
+    skybox_shader.use();
+    skybox_shader.set_int("skybox", 0);
 
     while (!glfwWindowShouldClose(window)) {
         const auto current_frame = static_cast<float>(glfwGetTime());
@@ -419,7 +242,7 @@ int main() {
         glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glUseProgram(shader_program);
+        pyramid_shader.use();
 
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, pyramid_texture);
@@ -433,8 +256,8 @@ int main() {
                 0.1f,
                 100.0f);
 
-        glUniformMatrix4fv(view_loc, 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(projection_loc, 1, GL_FALSE, glm::value_ptr(projection));
+        pyramid_shader.set_mat4("view", view);
+        pyramid_shader.set_mat4("projection", projection);
 
         glBindVertexArray(pyramid_vao);
 
@@ -445,18 +268,18 @@ int main() {
             model = glm::rotate(model, glm::radians(p.m_rotation_Y), glm::vec3(0.0f, 1.0f, 0.0f));
             model = glm::scale(model, p.m_scale);
 
-            glUniformMatrix4fv(model_loc, 1, GL_FALSE, glm::value_ptr(model));
+            pyramid_shader.set_mat4("model", model);
             glDrawArrays(GL_TRIANGLES, 0, 12);
         }
 
         glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_FALSE);
 
-        glUseProgram(skybox_shader_program);
+        skybox_shader.use();
 
         const auto skybox_view = glm::mat4(glm::mat3(view));
-        glUniformMatrix4fv(skybox_view_loc, 1, GL_FALSE, glm::value_ptr(skybox_view));
-        glUniformMatrix4fv(skybox_projection_loc, 1, GL_FALSE, glm::value_ptr(projection));
+        skybox_shader.set_mat4("view", skybox_view);
+        skybox_shader.set_mat4("projection", projection);
 
         glBindVertexArray(skybox_vao);
         glActiveTexture(GL_TEXTURE0);
@@ -475,12 +298,10 @@ int main() {
     glDeleteVertexArrays(1, &pyramid_vao);
     glDeleteBuffers(1, &pyramid_vbo);
     glDeleteTextures(1, &pyramid_texture);
-    glDeleteProgram(shader_program);
 
     glDeleteVertexArrays(1, &skybox_vao);
     glDeleteBuffers(1, &skybox_vbo);
     glDeleteTextures(1, &skybox_texture);
-    glDeleteProgram(skybox_shader_program);
 
     glfwDestroyWindow(window);
     glfwTerminate();
@@ -551,42 +372,6 @@ void scroll_callback(GLFWwindow *window, double scroll_x, double scroll_y) {
 
 void framebuffer_size_callback(GLFWwindow *window, const int width, const int height) {
     glViewport(0, 0, width, height);
-}
-
-std::string get_shader_info_log(const GLuint shader) {
-    GLint log_length = 0;
-
-    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_length);
-
-    if (log_length <= 1)
-        return {};
-
-    std::string info_log(static_cast<std::size_t>(log_length), '\0');
-
-    GLsizei characters_written = 0;
-
-    glGetShaderInfoLog(shader, static_cast<GLsizei>(info_log.size()), &characters_written, info_log.data());
-    info_log.resize(static_cast<std::size_t>(characters_written));
-
-    return info_log;
-}
-
-std::string get_program_info_log(const GLuint program) {
-    GLint log_length = 0;
-
-    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &log_length);
-
-    if (log_length <= 1)
-        return {};
-
-    std::string info_log(static_cast<std::size_t>(log_length), '\0');
-
-    GLsizei characters_written = 0;
-
-    glGetProgramInfoLog(program, static_cast<GLsizei>(info_log.size()), &characters_written, info_log.data());
-    info_log.resize(static_cast<std::size_t>(characters_written));
-
-    return info_log;
 }
 
 static GLuint load_cubemap(const std::array<std::string, 6> &faces) {

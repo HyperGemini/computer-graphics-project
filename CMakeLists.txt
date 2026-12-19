@@ -66,7 +66,9 @@ file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/app/*.h"
         "${CMAKE_SOURCE_DIR}/app/*.hpp")
 
-add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS}
+        app/Shader.cpp
+        app/Shader.hpp)
 
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/app")
 if (EXISTS "${CMAKE_SOURCE_DIR}/include")
