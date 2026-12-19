@@ -1,13 +1,14 @@
 #include "Shader.hpp"
+#include "Texture.hpp"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <stb_image.h>
+
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-
-#include "stb_image.h"
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <print>
 #include <string>
+#include <utility>
 
 static void framebuffer_size_callback(GLFWwindow *window, int width, int height);
 
@@ -169,35 +171,17 @@ int main() {
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
     glEnableVertexAttribArray(0);
 
-    GLuint pyramid_texture = 0;
-    glGenTextures(1, &pyramid_texture);
-    glBindTexture(GL_TEXTURE_2D, pyramid_texture);
+    auto pyramid_texture_result = Texture::from_file("resources/textures/pyramid_texture.jpg");
+    if (!pyramid_texture_result) {
+        std::println(stderr, "{}", pyramid_texture_result.error());
 
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glfwDestroyWindow(window);
+        glfwTerminate();
 
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    stbi_set_flip_vertically_on_load(true);
-
-    int tex_width = 0;
-    int tex_height = 0;
-    int tex_channels = 0;
-
-    const char *texture_path = "resources/textures/pyramid_texture.jpg";
-    unsigned char *image_data = stbi_load(texture_path, &tex_width, &tex_height, &tex_channels, 0);
-
-    if (image_data == nullptr) {
-        std::println(stderr, "Failed to load texture: {}", texture_path);
-    } else {
-        const GLenum format = tex_channels == 4 ? GL_RGBA : GL_RGB;
-
-        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(format), tex_width, tex_height, 0, format, GL_UNSIGNED_BYTE, image_data);
-        glGenerateMipmap(GL_TEXTURE_2D);
-
-        stbi_image_free(image_data);
+        return EXIT_FAILURE;
     }
+
+    Texture pyramid_texture = std::move(*pyramid_texture_result);
 
     const std::string skybox_folder = "resources/textures/skybox";
     const std::array skybox_faces{
@@ -243,9 +227,7 @@ int main() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         pyramid_shader.use();
-
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, pyramid_texture);
+        pyramid_texture.bind(GL_TEXTURE0);
 
         glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
         const float aspect_ratio = framebuffer_height > 0 ? static_cast<float>(framebuffer_width) / static_cast<float>(framebuffer_height) : 1.0f;
@@ -297,7 +279,6 @@ int main() {
 
     glDeleteVertexArrays(1, &pyramid_vao);
     glDeleteBuffers(1, &pyramid_vbo);
-    glDeleteTextures(1, &pyramid_texture);
 
     glDeleteVertexArrays(1, &skybox_vao);
     glDeleteBuffers(1, &skybox_vbo);
